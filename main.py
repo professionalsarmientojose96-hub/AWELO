@@ -4,6 +4,7 @@ Comandos:
     python3 main.py [eventos]   Lista eventos filtrados (por defecto: errores de los últimos 7 días).
     python3 main.py salud       Detecta problemas conocidos del equipo (por defecto: últimos 30 días).
     python3 main.py seguridad   Detecta actividad sospechosa (con sudo o grupo adm; últimos 30 días).
+    python3 main.py reporte     Reporte HTML con semáforo, gráficas y resumen ejecutivo (PDF).
 
 Ejemplos:
     python3 main.py --dias 7                          # errores de la semana
@@ -15,6 +16,8 @@ Ejemplos:
     python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una exportación
     python3 main.py salud --dias 90
     sudo python3 main.py seguridad --dias 7
+    python3 main.py reporte --abrir
+    python3 main.py reporte --desde-archivo datos/eventos_ejemplo.json   # demo, en cualquier sistema
 
 Para leer todo el journal hace falta sudo o pertenecer al grupo adm o systemd-journal.
 """
@@ -24,8 +27,8 @@ import sys
 import textwrap
 
 LARGO_MENSAJE = 400   # caracteres que se muestran de cada mensaje en pantalla
-DIAS_POR_COMANDO = {"eventos": 7, "salud": 30, "seguridad": 30}
-MAX_POR_COMANDO = {"eventos": 5000, "salud": 20000, "seguridad": 20000}
+DIAS_POR_COMANDO = {"eventos": 7, "salud": 30, "seguridad": 30, "reporte": 30}
+MAX_POR_COMANDO = {"eventos": 5000, "salud": 20000, "seguridad": 20000, "reporte": 20000}
 ETIQUETA_GRAVEDAD = {"alta": "ALTA ", "media": "MEDIA", "baja": "BAJA "}
 
 AVISO_SIN_PERMISOS = """\
@@ -51,10 +54,11 @@ def crear_parser():
         description="AWELO — A Watchful Eye on Linux Operations: revisa los registros de Linux.",
         epilog="Para leer todo el journal: sudo, o el grupo adm / systemd-journal.",
     )
-    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos", "salud", "seguridad"),
+    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos", "salud", "seguridad", "reporte"),
                         help="eventos: lista eventos filtrados (por defecto). "
                              "salud: detecta problemas conocidos del equipo. "
-                             "seguridad: detecta actividad sospechosa (con sudo o grupo adm).")
+                             "seguridad: detecta actividad sospechosa (con sudo o grupo adm). "
+                             "reporte: genera un reporte HTML con todo lo anterior.")
     parser.add_argument("--origen", choices=("auto", "journald", "archivos"), default="auto",
                         help="De dónde leer: journald (journalctl), archivos (/var/log) o "
                              "auto = journald si existe, si no los archivos (por defecto).")
@@ -85,6 +89,11 @@ def crear_parser():
     parser.add_argument("--desde-archivo", metavar="JSON",
                         help="Analizar eventos de un archivo JSON (una exportación) en lugar de "
                              "los registros del sistema. Funciona en cualquier sistema.")
+    parser.add_argument("--salida", metavar="RUTA",
+                        help="Solo para 'reporte'. Dónde guardar el HTML "
+                             "(por defecto: salidas/reporte_FECHA.html).")
+    parser.add_argument("--abrir", action="store_true",
+                        help="Solo para 'reporte'. Abrir el reporte en el navegador al terminar.")
     return parser
 
 
@@ -92,7 +101,7 @@ def crear_parser():
 # Lectura
 # ---------------------------------------------------------------------------
 
-def leer_sistema(args, desde, nivel=None, fuentes=None):
+def leer_sistema(args, desde, nivel=None, fuentes=None, avisar=True):
     """Lee los registros de este Linux. Regresa (eventos, descripción del origen, ¿trae prioridad?).
 
     `nivel` se pasa a journalctl para leer solo ese nivel o más graves; salud lee
@@ -101,7 +110,7 @@ def leer_sistema(args, desde, nivel=None, fuentes=None):
     """
     from awelo.lectores import LectorNoDisponible, LogSinPermiso, archivos, journald, tiene_permisos
 
-    if not tiene_permisos():
+    if avisar and not tiene_permisos():
         print(AVISO_SIN_PERMISOS + "\n")
 
     origen = args.origen
@@ -315,6 +324,51 @@ def comando_seguridad(args, eventos, con_prioridad, desde):
 
 
 # ---------------------------------------------------------------------------
+# Comando: reporte
+# ---------------------------------------------------------------------------
+
+def comando_reporte(args, eventos, con_prioridad, desde):
+    import webbrowser
+    from datetime import datetime
+
+    from awelo.arranques import apagados_inesperados
+    from awelo.filtros import filtrar
+    from awelo.lectores import tiene_permisos
+    from awelo.registros import revisar_registros
+    from awelo.reglas import evaluar
+    from awelo.reglas.salud import REGLAS_SALUD
+    from awelo.reglas.seguridad import REGLAS_SEGURIDAD
+    from awelo.reporte import generar_html, guardar
+
+    print("AWELO · Generando reporte...")
+    eventos = filtrar(eventos, fuentes=args.fuente, texto=args.buscar)
+    # Al leer el sistema, la autenticación se lee aparte (ver main) para que el ruido
+    # de otros programas no la deje fuera del máximo de eventos
+    de_seguridad = getattr(args, "eventos_seguridad", None)
+    de_seguridad = eventos if de_seguridad is None else filtrar(
+        de_seguridad, fuentes=args.fuente, texto=args.buscar)
+    print(f"Eventos revisados: {len(eventos)}")
+
+    salud = evaluar(eventos + apagados_inesperados(eventos), REGLAS_SALUD)
+    extras = [] if args.desde_archivo else revisar_registros(de_seguridad)
+    seguridad = evaluar(de_seguridad + extras, REGLAS_SEGURIDAD)
+
+    pagina = generar_html(
+        eventos, salud, seguridad, desde=desde,
+        hasta=None if args.desde_archivo else datetime.now(),
+        logs_revisados=[args.origen_leido],
+        seguridad_revisada=bool(args.desde_archivo) or tiene_permisos(),
+        anonimizar=not args.sin_anonimizar,
+    )
+    ruta = guardar(pagina, args.salida)
+    nota = "SIN anonimizar: no lo compartas" if args.sin_anonimizar else "anonimizado"
+    print(f"Reporte ({nota}): {ruta}")
+    print("Para el PDF / resumen ejecutivo: ábrelo y usa el botón 'Guardar PDF'.")
+    if args.abrir:
+        webbrowser.open(ruta.resolve().as_uri())
+
+
+# ---------------------------------------------------------------------------
 
 def main(argv=None):
     # Algunos mensajes traen caracteres que la consola no puede mostrar
@@ -346,13 +400,17 @@ def main(argv=None):
             nivel = (args.prioridad or "error") if args.comando == "eventos" else None
             fuentes = FUENTES_SEGURIDAD if args.comando == "seguridad" else None
             eventos, origen, con_prioridad = leer_sistema(args, desde, nivel, fuentes)
+            if args.comando == "reporte":
+                args.eventos_seguridad = leer_sistema(args, desde, None, FUENTES_SEGURIDAD,
+                                                      avisar=False)[0]
         except Exception as e:  # noqa: BLE001 — journald elegido a mano y no disponible
             print(f"No se pudieron leer los registros: {e}")
             return 1
 
     print(f"AWELO · Origen: {origen}")
+    args.origen_leido = origen
     comandos = {"eventos": comando_eventos, "salud": comando_salud,
-                "seguridad": comando_seguridad}
+                "seguridad": comando_seguridad, "reporte": comando_reporte}
     comandos[args.comando](args, eventos, con_prioridad, desde)
     return 0
 

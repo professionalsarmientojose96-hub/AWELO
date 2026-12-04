@@ -1,6 +1,6 @@
-/* AWELA — estilos del reporte.
-   Misma familia visual que inflacion_personal (encabezado azul marino, tarjetas con
-   borde superior de color, tipografía del sistema) con acento propio: verde azulado. */
+/* AWELO — estilos del reporte.
+   Misma familia visual que AWELA (encabezado azul marino, tarjetas con borde superior
+   de color, tipografía del sistema) con acento propio: violeta. AWELA usa verde azulado. */
 
 :root {
   --tinta: #1f2937;
@@ -8,8 +8,9 @@
   --borde: #e5e7eb;
   --fondo: #f8fafc;
   --tarjeta: #ffffff;
-  --acento: #0f766e;
+  --acento: #6d28d9;
   --azul: #3a6ea5;
+  --critico: #7f1d1d;
   --alta: #b91c1c;
   --media: #b45309;
   --baja: #2563eb;
@@ -25,8 +26,9 @@
     --borde: #2d3748;
     --fondo: #0b1220;
     --tarjeta: #111a2e;
-    --acento: #2dd4bf;
+    --acento: #a78bfa;
     --azul: #7aa7d9;
+    --critico: #fca5a5;
     --alta: #f87171;
     --media: #fbbf24;
     --baja: #60a5fa;
@@ -50,7 +52,7 @@ body {
 
 /* ---------- Encabezado ---------- */
 .banner {
-  background: linear-gradient(135deg, #14213d 0%, #1f3b63 60%, #0f766e 100%);
+  background: linear-gradient(135deg, #14213d 0%, #1f3b63 60%, #6d28d9 100%);
   color: #fff;
   padding: 2.4rem 0 2rem;
 }
@@ -100,7 +102,7 @@ h2 {
 .luz.activa { opacity: 1; box-shadow: 0 0 12px currentColor; }
 .luz.rojo.activa { color: #ef4444; } .luz.ambar.activa { color: #f59e0b; } .luz.verde.activa { color: #22c55e; }
 .estado h2 { border: 0; padding: 0; margin: 0; font-size: 1.6rem; color: var(--color-estado); }
-.estado .wela { margin: .1rem 0 .4rem; font-style: italic; color: var(--tenue); }
+.estado .welo { margin: .1rem 0 .4rem; font-style: italic; color: var(--tenue); }
 .estado p { margin: 0; }
 
 /* ---------- Indicadores ---------- */

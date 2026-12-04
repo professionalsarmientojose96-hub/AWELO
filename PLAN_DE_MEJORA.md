@@ -197,7 +197,7 @@ usuario y su alta en `sudo` al instalar la distro.
 
 ---
 
-## Fase 4 — Reporte, demo y automatización (AWELO 4.0)
+## Fase 4 — Reporte, demo y automatización (AWELO 4.0) ✅
 
 **Meta:** que se vea y funcione como AWELA: demo pública, tests y ejecución diaria.
 
@@ -213,6 +213,12 @@ usuario y su alta en `sudo` al instalar la distro.
 
 **Listo cuando:** el repo tiene insignia verde, link a un reporte publicado con datos de ejemplo y tus
 registros reales nunca salen de tu computadora.
+
+**Hecho (2026-12-04):** reporte con identidad AWELO (ojo, acento violeta, "el welo") y ráfagas con IP
+de origen; 1406 eventos sintéticos que activan las 24 reglas (prueba de reproducibilidad incluida);
+`scripts/programar.sh` con timer de usuario, de sistema o cron y modo `--simular`; CI con Ubuntu
+(prueba real con `sudo` sobre el journal del servidor), contenedores Debian/Fedora (`auth.log` y
+`secure` sintéticos) y publicación en Pages. 125 tests. Reporte real en Ubuntu 24.04 (WSL) anonimizado.
 
 ---
 

@@ -1,8 +1,8 @@
 """Reporte HTML: un solo archivo con semáforo, indicadores, resumen
 ejecutivo, gráficas y hallazgos de salud y seguridad.
 
-Tomado tal cual de AWELA 4.0.0. Pendiente (fase 4.3): identidad de AWELO y
-textos propios de Linux (hoy todavía menciona el log Security de Windows).
+Basado en el reporte de AWELA 4.0.0, con identidad propia (el ojo del welo,
+acento violeta) y los niveles de Linux: crítico, error y advertencia.
 
 - Sin dependencias de Python: la página se arma con la librería estándar a partir
   de plantilla.html, estilos.css y graficas.js (todo queda dentro del archivo).
@@ -27,14 +27,14 @@ from awelo.anonimizar import Anonimizador
 CARPETA = Path(__file__).parent
 MESES = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 DIAS_SEMANA = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
-NIVELES_PROBLEMA = ("error", "advertencia", "auditoria_fallo")
+NIVELES_PROBLEMA = ("critico", "error", "advertencia")
 
 ESTADOS = {
-    "rojo": ("Requiere atención", "La wela está preocupada.",
+    "rojo": ("Requiere atención", "El welo está preocupado.",
              "Hay hallazgos de gravedad alta que conviene revisar cuanto antes."),
-    "ambar": ("Hay detalles que revisar", "La wela anda pendiente.",
+    "ambar": ("Hay detalles que revisar", "El welo anda pendiente.",
               "No hay nada grave, pero sí hallazgos de gravedad media."),
-    "verde": ("Todo en orden", "La wela está tranquila.",
+    "verde": ("Todo en orden", "El welo está tranquilo.",
               "No se encontraron problemas conocidos en este periodo."),
 }
 
@@ -69,7 +69,7 @@ class _Texto:
 def _semaforo(hallazgos):
     gravedades = {h.gravedad for h in hallazgos}
     estado = "rojo" if "alta" in gravedades else "ambar" if "media" in gravedades else "verde"
-    titulo, wela, texto = ESTADOS[estado]
+    titulo, welo, texto = ESTADOS[estado]
     altas = [h.regla.titulo for h in hallazgos if h.gravedad == "alta"]
     if altas:
         texto += " " + "; ".join(altas[:4]) + ("…" if len(altas) > 4 else "") + "."
@@ -77,7 +77,7 @@ def _semaforo(hallazgos):
                     for c in ("rojo", "ambar", "verde"))
     return (f'<div class="semaforo {estado}" role="status">'
             f'<div class="luces" aria-hidden="true">{luces}</div>'
-            f'<div class="estado"><h2>{esc(titulo)}</h2><p class="wela">{esc(wela)}</p>'
+            f'<div class="estado"><h2>{esc(titulo)}</h2><p class="welo">{esc(welo)}</p>'
             f'<p>{esc(texto)}</p></div></div>')
 
 
@@ -87,8 +87,8 @@ def _kpi(etiqueta, valor, detalle, clase=""):
 
 
 def _kpis(eventos, salud, seguridad, seguridad_revisada):
-    errores = sum(1 for e in eventos if e["nivel"] == "error")
-    n_logs = len({e["log"] for e in eventos})
+    errores = sum(1 for e in eventos if e["nivel"] in ("critico", "error"))
+    n_programas = len({e["fuente"] for e in eventos})
 
     def clase(hallazgos):
         g = {h.gravedad for h in hallazgos}
@@ -99,14 +99,14 @@ def _kpis(eventos, salud, seguridad, seguridad_revisada):
         return f"{altas} de gravedad alta" if altas else "ninguno grave"
 
     partes = [
-        _kpi("Eventos revisados", f"{len(eventos):,}", f"en {n_logs} logs", "acento"),
-        _kpi("Errores", f"{errores:,}", "eventos con nivel error"),
+        _kpi("Eventos revisados", f"{len(eventos):,}", f"de {n_programas} programas", "acento"),
+        _kpi("Errores", f"{errores:,}", "eventos críticos o de error"),
         _kpi("Problemas de salud", len(salud), detalle(salud), clase(salud)),
     ]
     if seguridad_revisada:
         partes.append(_kpi("Alertas de seguridad", len(seguridad), detalle(seguridad), clase(seguridad)))
     else:
-        partes.append(_kpi("Alertas de seguridad", "—", "log Security no revisado (falta admin)", "media"))
+        partes.append(_kpi("Alertas de seguridad", "—", "sin permisos para la autenticación", "media"))
     return "\n".join(partes)
 
 
@@ -147,11 +147,14 @@ def _hallazgo(h, texto, max_objetos=8):
         objetos = f'<ul class="objetos">{items}</ul>'
 
     rafagas = ""
-    if h.rafagas:
+    lista_rafagas = h.rafagas_por_grupo
+    if lista_rafagas:
         n, minutos = r.umbral
-        lineas = "<br>".join(f"{fecha_hora(a)} a {b:%H:%M} — {c} intentos" for a, b, c in h.rafagas[-5:])
+        lineas = "<br>".join(
+            f"{fecha_hora(a)} a {b:%H:%M} — {c} intentos" + (f" desde {esc(texto(g))}" if g else "")
+            for g, a, b, c in lista_rafagas[-5:])
         rafagas = (f'<div class="rafagas"><strong>Posible ataque de fuerza bruta:</strong> '
-                   f'{len(h.rafagas)} ráfaga(s) de {n} o más en {minutos} minutos.<br>{lineas}</div>')
+                   f'{len(lista_rafagas)} ráfaga(s) de {n} o más en {minutos} minutos.<br>{lineas}</div>')
 
     return (f'<article class="hallazgo {h.gravedad}"><header>'
             f'<span class="chip {h.gravedad}">{h.gravedad}</span><h3>{esc(r.titulo)}</h3>'
@@ -210,7 +213,8 @@ def generar_html(eventos, salud, seguridad, *, desde=None, hasta=None, logs_revi
         salud, seguridad: hallazgos de evaluar() con cada catálogo de reglas.
         desde, hasta: periodo analizado (desde=None = todo el historial).
         logs_revisados: nombres de los logs que sí se pudieron leer.
-        seguridad_revisada: False si no se pudo leer el log Security.
+        seguridad_revisada: False si faltan permisos para leer la autenticación
+            (ni root ni grupo adm / systemd-journal).
     """
     texto = _Texto(anonimizar)
     generado = generado or datetime.now()
@@ -230,10 +234,11 @@ def generar_html(eventos, salud, seguridad, *, desde=None, hasta=None, logs_revi
                  "Sin alertas en lo revisado.")
     bloque_seg = _lista_hallazgos(seguridad, texto, vacio_seg)
     if not seguridad_revisada:
-        bloque_seg = ('<p class="aviso">No se pudo leer el log <strong>Security</strong> (requiere '
-                      'administrador): faltan inicios de sesión, cuentas nuevas y cambios de '
-                      'privilegios. Para el análisis completo, genera el reporte desde una '
-                      'terminal abierta como administrador.</p>' + bloque_seg)
+        bloque_seg = ('<p class="aviso">Sin permisos para leer toda la autenticación (sshd, sudo, '
+                      'su): faltan intentos de inicio de sesión, cuentas nuevas y cambios de '
+                      'privilegios. Para el análisis completo, genera el reporte con '
+                      '<code>sudo</code> o desde una cuenta del grupo <code>adm</code>.</p>'
+                      + bloque_seg)
 
     privacidad = ("Los nombres de usuario, equipos e IPs se reemplazaron por marcadores "
                   "(USUARIO_1, EQUIPO_1, IP_1...)." if anonimizar else
