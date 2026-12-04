@@ -2,6 +2,7 @@
 
 Comandos:
     python3 main.py [eventos]   Lista eventos filtrados (por defecto: errores de los últimos 7 días).
+    python3 main.py salud       Detecta problemas conocidos del equipo (por defecto: últimos 30 días).
 
 Ejemplos:
     python3 main.py --dias 7                          # errores de la semana
@@ -11,6 +12,7 @@ Ejemplos:
     python3 main.py --origen archivos --log auth      # leer /var/log/auth.log
     python3 main.py --exportar csv                    # guarda en salidas/ (anonimizado)
     python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una exportación
+    python3 main.py salud --dias 90
 
 Para leer todo el journal hace falta sudo o pertenecer al grupo adm o systemd-journal.
 """
@@ -20,7 +22,9 @@ import sys
 import textwrap
 
 LARGO_MENSAJE = 400   # caracteres que se muestran de cada mensaje en pantalla
-DIAS_POR_COMANDO = {"eventos": 7}
+DIAS_POR_COMANDO = {"eventos": 7, "salud": 30}
+MAX_POR_COMANDO = {"eventos": 5000, "salud": 20000}
+ETIQUETA_GRAVEDAD = {"alta": "ALTA ", "media": "MEDIA", "baja": "BAJA "}
 
 AVISO_SIN_PERMISOS = """\
 +----------------------------------------------------------------------+
@@ -45,8 +49,9 @@ def crear_parser():
         description="AWELO — A Watchful Eye on Linux Operations: revisa los registros de Linux.",
         epilog="Para leer todo el journal: sudo, o el grupo adm / systemd-journal.",
     )
-    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos",),
-                        help="eventos: lista eventos filtrados (por defecto).")
+    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos", "salud"),
+                        help="eventos: lista eventos filtrados (por defecto). "
+                             "salud: detecta problemas conocidos del equipo.")
     parser.add_argument("--origen", choices=("auto", "journald", "archivos"), default="auto",
                         help="De dónde leer: journald (journalctl), archivos (/var/log) o "
                              "auto = journald si existe, si no los archivos (por defecto).")
@@ -55,7 +60,7 @@ def crear_parser():
                              "(por defecto: auth y syslog).")
     parser.add_argument("--prioridad", choices=NIVELES_VALIDOS, metavar="NIVEL",
                         help=f"Mostrar este nivel y los más graves: {', '.join(NIVELES_VALIDOS)} "
-                             "(por defecto: error). Los archivos de log no traen prioridad: "
+                             "(por defecto: error). Solo para 'eventos'. Los archivos de log no traen prioridad: "
                              "con ellos se muestran todos.")
     parser.add_argument("--fuente", nargs="+", metavar="PROGRAMA",
                         help="Solo mensajes de estos programas (p. ej. sshd sudo kernel).")
@@ -64,9 +69,10 @@ def crear_parser():
     parser.add_argument("--buscar", metavar="TEXTO",
                         help="Solo mensajes que contengan este texto (sin distinguir mayúsculas).")
     parser.add_argument("--dias", type=int, default=None,
-                        help="Revisar los últimos N días; 0 = sin límite (por defecto: 7).")
-    parser.add_argument("--max", type=int, default=5000, dest="maximo",
-                        help="Máximo de eventos a leer (por defecto: 5000).")
+                        help="Revisar los últimos N días; 0 = sin límite "
+                             "(por defecto: 7 en eventos, 30 en salud).")
+    parser.add_argument("--max", type=int, default=None, dest="maximo",
+                        help="Máximo de eventos a leer (por defecto: 5000 en eventos, 20000 en salud).")
     parser.add_argument("--mostrar", type=int, default=20,
                         help="Cuántos eventos mostrar en pantalla (por defecto: 20).")
     parser.add_argument("--exportar", choices=FORMATOS,
@@ -83,8 +89,12 @@ def crear_parser():
 # Lectura
 # ---------------------------------------------------------------------------
 
-def leer_sistema(args, desde):
-    """Lee los registros de este Linux. Regresa (eventos, descripción del origen, ¿trae prioridad?)."""
+def leer_sistema(args, desde, nivel=None):
+    """Lee los registros de este Linux. Regresa (eventos, descripción del origen, ¿trae prioridad?).
+
+    `nivel` se pasa a journalctl para leer solo ese nivel o más graves; salud lee
+    todos porque varios problemas (segfaults, apagados limpios) llegan como info.
+    """
     from awelo.lectores import LectorNoDisponible, LogSinPermiso, archivos, journald, tiene_permisos
 
     if not tiene_permisos():
@@ -97,8 +107,7 @@ def leer_sistema(args, desde):
     if origen == "journald":
         try:
             eventos = journald.leer_eventos(maximo=args.maximo, desde=desde,
-                                            nivel=args.prioridad or "error",
-                                            unidades=args.unidad)
+                                            nivel=nivel, unidades=args.unidad)
             return eventos, "journald", True
         except (LectorNoDisponible, LogSinPermiso, RuntimeError) as e:
             if args.origen == "journald":
@@ -194,6 +203,65 @@ def comando_eventos(args, eventos, con_prioridad, desde):
 
 
 # ---------------------------------------------------------------------------
+# Comando: salud
+# ---------------------------------------------------------------------------
+
+def mostrar_hallazgo(h, max_objetos=5):
+    r = h.regla
+    veces = "vez" if h.cantidad == 1 else "veces"
+    print(f"\n[{ETIQUETA_GRAVEDAD[h.gravedad]}] {r.titulo} — {h.cantidad} {veces}")
+    if h.cantidad > 1:
+        print(f"        Del {h.primero:%Y-%m-%d} al {h.ultimo:%Y-%m-%d %H:%M}")
+    else:
+        print(f"        El {h.ultimo:%Y-%m-%d %H:%M}")
+
+    objetos = h.por_objeto
+    if objetos:
+        lista = ", ".join(f"{nombre} ({n})" for nombre, n in objetos.most_common(max_objetos))
+        resto = len(objetos) - max_objetos
+        if resto > 0:
+            lista += f" y {resto} más"
+        print(textwrap.fill(lista, width=100, initial_indent="        ",
+                            subsequent_indent="        "))
+    else:
+        print(textwrap.fill("Ejemplo: " + una_linea(h.eventos[0]["mensaje"], 200), width=100,
+                            initial_indent="        ", subsequent_indent="        "))
+
+    print(textwrap.fill(r.explicacion, width=100, initial_indent="        ",
+                        subsequent_indent="        "))
+    print(textwrap.fill("Qué hacer: " + r.recomendacion, width=100,
+                        initial_indent="        ", subsequent_indent="        "))
+
+
+def comando_salud(args, eventos, con_prioridad, desde):
+    from awelo.arranques import apagados_inesperados
+    from awelo.filtros import filtrar
+    from awelo.reglas import GRAVEDADES, evaluar
+    from awelo.reglas.salud import REGLAS_SALUD
+
+    periodo = f"últimos {args.dias} días" if desde else "todo el historial disponible"
+    print(f"Salud del sistema — {periodo}")
+    eventos = filtrar(eventos, fuentes=args.fuente, texto=args.buscar)
+    arranques = {(e.get("campos") or {}).get("arranque") for e in eventos} - {None, ""}
+    nota = f" en {len(arranques)} arranque(s)" if arranques else ""
+    print(f"Eventos revisados: {len(eventos)}{nota}")
+
+    hallazgos = evaluar(eventos + apagados_inesperados(eventos), REGLAS_SALUD)
+    if not hallazgos:
+        print("\nSin problemas conocidos en este periodo. El welo está tranquilo.")
+        return
+
+    for h in hallazgos:
+        mostrar_hallazgo(h)
+
+    conteo = {g: sum(1 for h in hallazgos if h.gravedad == g) for g in GRAVEDADES}
+    print("\n=== Resumen ===")
+    print("  " + " · ".join(f"{n} de gravedad {g}" for g, n in conteo.items() if n))
+
+    exportar_si_se_pidio(args, [e for h in hallazgos for e in h.eventos])
+
+
+# ---------------------------------------------------------------------------
 
 def main(argv=None):
     # Algunos mensajes traen caracteres que la consola no puede mostrar
@@ -204,6 +272,8 @@ def main(argv=None):
     args = crear_parser().parse_args(argv)
     if args.dias is None:
         args.dias = DIAS_POR_COMANDO[args.comando]
+    if args.maximo is None:
+        args.maximo = MAX_POR_COMANDO[args.comando]
 
     if args.desde_archivo:
         try:
@@ -220,13 +290,15 @@ def main(argv=None):
     else:
         desde = fecha_desde_dias(args.dias)
         try:
-            eventos, origen, con_prioridad = leer_sistema(args, desde)
+            nivel = (args.prioridad or "error") if args.comando == "eventos" else None
+            eventos, origen, con_prioridad = leer_sistema(args, desde, nivel)
         except Exception as e:  # noqa: BLE001 — journald elegido a mano y no disponible
             print(f"No se pudieron leer los registros: {e}")
             return 1
 
     print(f"AWELO · Origen: {origen}")
-    comando_eventos(args, eventos, con_prioridad, desde)
+    comandos = {"eventos": comando_eventos, "salud": comando_salud}
+    comandos[args.comando](args, eventos, con_prioridad, desde)
     return 0
 
 
