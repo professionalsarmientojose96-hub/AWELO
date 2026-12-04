@@ -158,7 +158,7 @@ tabla: sistema de archivos con errores (`fs_danado`). Los apagados inesperados s
 
 ---
 
-## Fase 3 — Seguridad (AWELO 3.0)
+## Fase 3 — Seguridad (AWELO 3.0) ✅
 
 **Meta:** detectar actividad sospechosa. Requiere `sudo` o grupo `adm` para leer la autenticación.
 
@@ -185,6 +185,13 @@ tabla: sistema de archivos con errores (`fs_danado`). Los apagados inesperados s
 
 **Listo cuando:** generando 5 intentos de SSH con contraseña incorrecta contra tu propio WSL
 (`ssh usuario-inexistente@localhost`), la herramienta lo reporta como fuerza bruta de gravedad alta.
+
+**Hecho (2026-12-03):** 11 reglas en `reglas/seguridad.py`. Las ráfagas de SSH se cuentan **por IP de
+origen** y no por cuenta + IP: un ataque típico prueba una cuenta distinta en cada intento desde la
+misma IP. Borrar logs, habilitar servicios y tocar el firewall no dejan mensaje propio en el journal,
+así que se reconocen por el comando registrado por sudo; lo que se hace como root sin sudo se cubre
+comparando `/var/log` con el journal (`registros.py`). En Ubuntu 24.04 (WSL) detectó la creación del
+usuario y su alta en `sudo` al instalar la distro.
 
 > Uso responsable: la herramienta es para revisar **tus propios equipos** o los que administres con permiso.
 
