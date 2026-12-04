@@ -7,7 +7,15 @@ misma regla, cuenta cuántas veces pasó y, si la regla sabe extraer un
 "objeto" (la aplicación que falló, el servicio que se cayó, la cuenta que
 intentó entrar...), cuenta también cuántas veces fue cada uno.
 
-Importante: los Event IDs se repiten entre fuentes (el 1001 es un pantallazo
+Dos formas de reconocer un evento:
+- Windows (AWELA): Event ID + fuente.
+- Linux (AWELO): fuente + patrón de texto. En Linux no hay Event IDs, así
+  que la regla da expresiones regulares (`patrones`) que se buscan en el
+  mensaje. Si un patrón tiene un grupo con nombre `objeto`, ese grupo es el
+  objeto del hallazgo (el servicio, el disco, el programa...).
+Una regla sin `fuentes` acepta cualquier fuente; sin `logs`, cualquier log.
+
+Importante en Windows: los Event IDs se repiten entre fuentes (el 1001 es un pantallazo
 azul si viene de BugCheck, pero un log cualquiera si viene de otra app), por
 eso cada regla compara ID **y** fuente. El nivel se ignora: Windows marca
 algunos eventos críticos (como Kernel-Power 41) con nivel "info".
@@ -20,7 +28,7 @@ Extras para reglas de seguridad:
   hallazgo sube a `gravedad_umbral` (p. ej. muchos inicios fallidos seguidos
   = posible ataque de fuerza bruta).
 
-Tomado de AWELA 4.0.0.
+Basado en AWELA 4.0.0, con reglas por patrón de texto para Linux.
 """
 
 import re
@@ -43,12 +51,13 @@ def dato(evento, posicion):
 class Regla:
     clave: str                 # identificador corto, p. ej. "apagado_inesperado"
     titulo: str                # texto que ve la persona
-    ids: frozenset             # Event IDs que activan la regla
-    fuentes: frozenset         # fuentes válidas, en minúsculas
     gravedad: str              # "alta", "media" o "baja"
     explicacion: str           # qué significa, en lenguaje sencillo
     recomendacion: str         # qué hacer
-    logs: frozenset = frozenset({"System", "Application"})
+    ids: frozenset = frozenset()       # Event IDs (Windows); vacío = no se usan
+    fuentes: frozenset = frozenset()   # fuentes válidas, en minúsculas; vacío = cualquiera
+    patrones: tuple = ()       # regex sobre el mensaje (Linux); basta con que una coincida
+    logs: frozenset = frozenset()      # logs válidos; vacío = cualquiera
     extraer: tuple = ()        # regex con un grupo: el "objeto" (app, servicio, disco...)
     condicion: Optional[Callable] = None        # evento -> bool
     obtener_objeto: Optional[Callable] = None   # evento -> str ("" = no se sabe)
@@ -56,10 +65,19 @@ class Regla:
     gravedad_umbral: Optional[str] = None
 
     def coincide(self, evento):
-        return (evento["event_id"] in self.ids
-                and evento["fuente"].lower() in self.fuentes
-                and evento["log"] in self.logs
+        return ((not self.ids or evento["event_id"] in self.ids)
+                and (not self.fuentes or evento["fuente"].lower() in self.fuentes)
+                and (not self.logs or evento["log"] in self.logs)
+                and (not self.patrones or self._patron(evento) is not None)
                 and (self.condicion is None or self.condicion(evento)))
+
+    def _patron(self, evento):
+        """Primera coincidencia de los patrones en el mensaje (sin distinguir mayúsculas)."""
+        for patron in self.patrones:
+            m = re.search(patron, evento["mensaje"], flags=re.IGNORECASE)
+            if m:
+                return m
+        return None
 
     def objeto(self, evento):
         """Qué aplicación/servicio/cuenta causó el evento, si se puede saber."""
@@ -67,6 +85,9 @@ class Regla:
             obj = self.obtener_objeto(evento)
             if obj:
                 return obj
+        m = self._patron(evento) if self.patrones else None
+        if m and "objeto" in m.re.groupindex and m.group("objeto"):
+            return m.group("objeto").strip().rstrip(".,")
         for patron in self.extraer:
             m = re.search(patron, evento["mensaje"], flags=re.IGNORECASE)
             if m:
