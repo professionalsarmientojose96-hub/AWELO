@@ -4,8 +4,8 @@
 sistema, detecta problemas de salud y actividad sospechosa, y lo explica en español con un reporte claro.
 
 ```
-AWELA    → Advanced Windows Event Log Analyzer       (la wela, Windows)   ✅ terminado
-AWELO    → A Watchful Eye on Linux Operations        (el welo, Linux)     ← este plan
+AWELA    → Advanced Windows Event Log Analyzer       (la wela, Windows)   ✅ 4.0 LTS
+AWELO    → A Watchful Eye on Linux Operations        (el welo, Linux)     ✅ 4.0 LTS (este plan)
 PADRINO  → Platform Audit, Detection & Response for  (el padrino, Pro híbrida, futuro)
            Infrastructure, Nodes & Operations
 ```
@@ -222,13 +222,60 @@ de origen; 1406 eventos sintéticos que activan las 24 reglas (prueba de reprodu
 
 ---
 
-## Fase 5 — Puente a PADRINO (futuro, fuera de este plan)
+## Fase 5 — Puente a PADRINO (futuro, fuera de este plan; AWELA y AWELO quedan LTS)
+
+> **AWELA 4.0 y AWELO 4.0 son LTS.** A partir de aquí no reciben funciones nuevas: solo
+> correcciones de errores y de seguridad (`4.0.x`). Todo lo nuevo se construye en **PADRINO**, que
+> parte de una *copia* del código de las dos; así nadie que use la versión LTS ve cambios inesperados.
 
 Solo se anota para no cerrar puertas:
 
-- Extraer el núcleo común (motor, anonimización, reporte) a un paquete compartido que usen AWELA y AWELO.
+- Núcleo común (motor, anonimización, reporte) como paquete propio **dentro de PADRINO**, copiado de
+  AWELA y AWELO. Las LTS siguen con su copia y no se refactorizan para usarlo.
 - Catálogo único de claves de hallazgo (la misma `inicio_fallido` en Windows y Linux).
-- Agente por equipo, historial con SQLite, alertas y panel híbrido → **PADRINO** (versión Pro).
+- Agente por equipo, historial con SQLite, alertas y panel híbrido.
+- Módulo de **móviles** (abajo).
+
+### Módulo de móviles (PADRINO)
+
+Hay empresas que entregan teléfonos y necesitan saber en qué estado están. Esto **no** es una
+extensión de AWELA ni de AWELO, por dos razones técnicas:
+
+- Desde Android 4.1 una app normal no puede leer los registros del sistema; solo las apps del sistema
+  o una computadora conectada por `adb`.
+- iOS no da acceso a sus registros de ninguna forma.
+
+La vía legítima es la gestión de dispositivos (MDM): Android Enterprise, Apple MDM, Microsoft
+Intune, Jamf o Samsung Knox. En equipos *totalmente administrados*, Android Enterprise entrega
+registros de seguridad: intentos fallidos de desbloqueo, uso de ADB, instalación de apps y eventos de
+red. **PADRINO no construye un MDM:** se integra con uno (Android Management API o Microsoft Graph de
+Intune) y convierte lo que este reporta en los mismos hallazgos, con el mismo semáforo.
+
+| Hallazgo | Gravedad |
+|---|---|
+| Dispositivo con root o *jailbreak* | alta |
+| Más de 90 días sin parche de seguridad | alta |
+| Ráfaga de intentos fallidos de desbloqueo | alta |
+| Sin cifrado o sin bloqueo de pantalla | media |
+| ADB u opciones de desarrollador activas | media |
+| Apps instaladas fuera de la tienda oficial | media |
+
+**Privacidad y legalidad (México, LFPDPPP):**
+
+1. Solo teléfonos **propiedad de la empresa**. En los personales (BYOD), solo el perfil de trabajo.
+2. Aviso de privacidad a quien usa el teléfono **antes** de empezar.
+3. Nunca ubicación, mensajes, fotos ni contenido personal: solo el estado de seguridad del equipo.
+4. Mismas reglas que en todo el plan: anonimizado por defecto y demo con datos sintéticos.
+
+**Orden:**
+
+1. Primero el núcleo común de PADRINO, sin él cada plataforma repite el motor y el reporte.
+2. **Prototipo pequeño por `adb`** para un Android propio conectado por USB, con depuración activada
+   por el dueño. Lee el parche (`getprop ro.build.version.security_patch`), el cifrado
+   (`getprop ro.crypto.state`), ADB y las opciones de desarrollador (`settings get global adb_enabled`,
+   `development_settings_enabled`) y el origen de cada app (`pm list packages -i`). Genera el mismo
+   reporte con semáforo. La demo y los tests usan dispositivos sintéticos.
+3. Integración en PADRINO con Android Management API o Intune, para flotas.
 
 ---
 
