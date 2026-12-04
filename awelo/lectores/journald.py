@@ -37,7 +37,7 @@ def prioridad_de(nivel):
     return max(p for p, n in _NIVEL_POR_PRIORIDAD.items() if n == nivel)
 
 
-def comando(maximo, desde=None, nivel=None, unidades=None):
+def comando(maximo, desde=None, nivel=None, unidades=None, identificadores=None):
     """Argumentos de journalctl para leer `maximo` entradas desde `desde`.
 
     Filtrar en journalctl (-p, -u) es mucho más rápido que leer todo y filtrar
@@ -50,11 +50,13 @@ def comando(maximo, desde=None, nivel=None, unidades=None):
         args += ["-p", str(prioridad_de(nivel))]
     for unidad in unidades or ():
         args += ["-u", unidad]
+    for identificador in identificadores or ():    # varios -t: cualquiera de ellos
+        args += ["-t", identificador]
     return args
 
 
 def leer_eventos(log="journal", maximo=1000, desde=None, servidor=None, nivel=None,
-                 unidades=None, ejecutar=subprocess.run):
+                 unidades=None, identificadores=None, ejecutar=subprocess.run):
     """Lee hasta `maximo` entradas del journal, de la más reciente a la más antigua.
 
     Args:
@@ -62,6 +64,7 @@ def leer_eventos(log="journal", maximo=1000, desde=None, servidor=None, nivel=No
         servidor: no se usa (leer otros equipos queda para PADRINO).
         nivel: solo eventos de este nivel o más graves ("error" = crítico + error).
         unidades: solo estas unidades de systemd (p. ej. ["ssh.service"]).
+        identificadores: solo los mensajes de estos programas (SYSLOG_IDENTIFIER).
         ejecutar: función para correr el comando; los tests la reemplazan.
 
     Raises:
@@ -70,7 +73,7 @@ def leer_eventos(log="journal", maximo=1000, desde=None, servidor=None, nivel=No
     """
     if not disponible():
         raise LectorNoDisponible("journalctl no está instalado en este sistema")
-    resultado = ejecutar(comando(maximo, desde, nivel, unidades), capture_output=True, text=True,
+    resultado = ejecutar(comando(maximo, desde, nivel, unidades, identificadores), capture_output=True, text=True,
                          encoding="utf-8", errors="replace")
     if resultado.returncode != 0 and not resultado.stdout.strip():
         error = (resultado.stderr or "").strip()

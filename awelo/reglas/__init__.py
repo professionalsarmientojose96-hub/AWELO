@@ -27,6 +27,8 @@ Extras para reglas de seguridad:
 - `umbral`: (n, minutos). Si hay n eventos o más dentro de esa ventana, el
   hallazgo sube a `gravedad_umbral` (p. ej. muchos inicios fallidos seguidos
   = posible ataque de fuerza bruta).
+- `rafagas_por`: evento -> texto. Si se da, las ráfagas se cuentan por separado
+  para cada valor (p. ej. por IP de origen: 5 fallos desde la misma IP).
 
 Basado en AWELA 4.0.0, con reglas por patrón de texto para Linux.
 """
@@ -63,6 +65,7 @@ class Regla:
     obtener_objeto: Optional[Callable] = None   # evento -> str ("" = no se sabe)
     umbral: Optional[tuple] = None              # (n, minutos)
     gravedad_umbral: Optional[str] = None
+    rafagas_por: Optional[Callable] = None      # evento -> str (agrupa las ráfagas)
 
     def coincide(self, evento):
         return ((not self.ids or evento["event_id"] in self.ids)
@@ -145,11 +148,26 @@ class Hallazgo:
         return conteo
 
     @property
-    def rafagas(self):
+    def rafagas_por_grupo(self):
+        """[(grupo, inicio, fin, cantidad), ...] en orden cronológico.
+
+        Sin `rafagas_por` en la regla, el grupo es "" y se cuentan todos juntos.
+        """
         if not self.regla.umbral:
             return []
         n, minutos = self.regla.umbral
-        return rafagas([e["fecha"] for e in self.eventos], n, minutos)
+        fechas = {}
+        for e in self.eventos:
+            grupo = self.regla.rafagas_por(e) if self.regla.rafagas_por else ""
+            fechas.setdefault(grupo or "", []).append(e["fecha"])
+        encontradas = [(grupo, *r) for grupo, lista in fechas.items()
+                       for r in rafagas(lista, n, minutos)]
+        return sorted(encontradas, key=lambda r: r[1])
+
+    @property
+    def rafagas(self):
+        """[(inicio, fin, cantidad), ...] en orden cronológico."""
+        return [r[1:] for r in self.rafagas_por_grupo]
 
     @property
     def gravedad(self):
