@@ -16,8 +16,13 @@ un reporte claro. Edición hermana de
 
 | Herramienta | Plataforma | Significado |
 |---|---|---|
-| AWELA | Windows | Advanced Windows Event Log Analyzer |
+| [AWELA](https://github.com/professionalsarmientojose96-hub/Advanced_Windows_Event_Log_Analyzer) | Windows | Advanced Windows Event Log Analyzer |
 | **AWELO** | **Linux** | **A Watchful Eye on Linux Operations** |
+| PADRINO | Windows + Linux | Platform Audit, Detection & Response for Infrastructure, Nodes & Operations (versión Pro, en desarrollo) |
+
+**PADRINO** junta AWELA y AWELO para infraestructura híbrida: varios equipos Windows y Linux en un solo
+reporte, correlación entre ellos, historial y alertas. Para usarlo en tu empresa, soporte o una versión a la
+medida: **[professional.sarmientojose96@gmail.com](mailto:professional.sarmientojose96@gmail.com)**.
 
 ## Requisitos
 
