@@ -3,6 +3,7 @@
 Comandos:
     python3 main.py [eventos]   Lista eventos filtrados (por defecto: errores de los últimos 7 días).
     python3 main.py salud       Detecta problemas conocidos del equipo (por defecto: últimos 30 días).
+    python3 main.py seguridad   Detecta actividad sospechosa (con sudo o grupo adm; últimos 30 días).
 
 Ejemplos:
     python3 main.py --dias 7                          # errores de la semana
@@ -13,6 +14,7 @@ Ejemplos:
     python3 main.py --exportar csv                    # guarda en salidas/ (anonimizado)
     python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una exportación
     python3 main.py salud --dias 90
+    sudo python3 main.py seguridad --dias 7
 
 Para leer todo el journal hace falta sudo o pertenecer al grupo adm o systemd-journal.
 """
@@ -22,8 +24,8 @@ import sys
 import textwrap
 
 LARGO_MENSAJE = 400   # caracteres que se muestran de cada mensaje en pantalla
-DIAS_POR_COMANDO = {"eventos": 7, "salud": 30}
-MAX_POR_COMANDO = {"eventos": 5000, "salud": 20000}
+DIAS_POR_COMANDO = {"eventos": 7, "salud": 30, "seguridad": 30}
+MAX_POR_COMANDO = {"eventos": 5000, "salud": 20000, "seguridad": 20000}
 ETIQUETA_GRAVEDAD = {"alta": "ALTA ", "media": "MEDIA", "baja": "BAJA "}
 
 AVISO_SIN_PERMISOS = """\
@@ -49,9 +51,10 @@ def crear_parser():
         description="AWELO — A Watchful Eye on Linux Operations: revisa los registros de Linux.",
         epilog="Para leer todo el journal: sudo, o el grupo adm / systemd-journal.",
     )
-    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos", "salud"),
+    parser.add_argument("comando", nargs="?", default="eventos", choices=("eventos", "salud", "seguridad"),
                         help="eventos: lista eventos filtrados (por defecto). "
-                             "salud: detecta problemas conocidos del equipo.")
+                             "salud: detecta problemas conocidos del equipo. "
+                             "seguridad: detecta actividad sospechosa (con sudo o grupo adm).")
     parser.add_argument("--origen", choices=("auto", "journald", "archivos"), default="auto",
                         help="De dónde leer: journald (journalctl), archivos (/var/log) o "
                              "auto = journald si existe, si no los archivos (por defecto).")
@@ -70,9 +73,9 @@ def crear_parser():
                         help="Solo mensajes que contengan este texto (sin distinguir mayúsculas).")
     parser.add_argument("--dias", type=int, default=None,
                         help="Revisar los últimos N días; 0 = sin límite "
-                             "(por defecto: 7 en eventos, 30 en salud).")
+                             "(por defecto: 7 en eventos, 30 en los demás).")
     parser.add_argument("--max", type=int, default=None, dest="maximo",
-                        help="Máximo de eventos a leer (por defecto: 5000 en eventos, 20000 en salud).")
+                        help="Máximo de eventos a leer (por defecto: 5000 en eventos, 20000 en los demás).")
     parser.add_argument("--mostrar", type=int, default=20,
                         help="Cuántos eventos mostrar en pantalla (por defecto: 20).")
     parser.add_argument("--exportar", choices=FORMATOS,
@@ -89,11 +92,12 @@ def crear_parser():
 # Lectura
 # ---------------------------------------------------------------------------
 
-def leer_sistema(args, desde, nivel=None):
+def leer_sistema(args, desde, nivel=None, fuentes=None):
     """Lee los registros de este Linux. Regresa (eventos, descripción del origen, ¿trae prioridad?).
 
     `nivel` se pasa a journalctl para leer solo ese nivel o más graves; salud lee
     todos porque varios problemas (segfaults, apagados limpios) llegan como info.
+    `fuentes` limita journalctl a esos programas (seguridad solo necesita sshd, sudo...).
     """
     from awelo.lectores import LectorNoDisponible, LogSinPermiso, archivos, journald, tiene_permisos
 
@@ -107,7 +111,8 @@ def leer_sistema(args, desde, nivel=None):
     if origen == "journald":
         try:
             eventos = journald.leer_eventos(maximo=args.maximo, desde=desde,
-                                            nivel=nivel, unidades=args.unidad)
+                                            nivel=nivel, unidades=args.unidad,
+                                            identificadores=fuentes)
             return eventos, "journald", True
         except (LectorNoDisponible, LogSinPermiso, RuntimeError) as e:
             if args.origen == "journald":
@@ -227,28 +232,44 @@ def mostrar_hallazgo(h, max_objetos=5):
         print(textwrap.fill("Ejemplo: " + una_linea(h.eventos[0]["mensaje"], 200), width=100,
                             initial_indent="        ", subsequent_indent="        "))
 
+    mostrar_rafagas(h)
     print(textwrap.fill(r.explicacion, width=100, initial_indent="        ",
                         subsequent_indent="        "))
     print(textwrap.fill("Qué hacer: " + r.recomendacion, width=100,
                         initial_indent="        ", subsequent_indent="        "))
 
 
-def comando_salud(args, eventos, con_prioridad, desde):
-    from awelo.arranques import apagados_inesperados
+def mostrar_rafagas(h, max_rafagas=5):
+    rafagas = h.rafagas_por_grupo
+    if not rafagas:
+        return
+    n, minutos = h.regla.umbral
+    print(f"        ¡Atención! {len(rafagas)} ráfaga(s) de {n} o más en {minutos} minutos:")
+    for grupo, inicio, fin, cantidad in rafagas[-max_rafagas:]:
+        origen = f" desde {grupo}" if grupo else ""
+        print(f"          {inicio:%Y-%m-%d %H:%M} a {fin:%H:%M} — {cantidad} intentos{origen}")
+    if len(rafagas) > max_rafagas:
+        print(f"          … y {len(rafagas) - max_rafagas} más antiguas")
+
+
+def diagnosticar(args, titulo, eventos, reglas, extras=()):
+    """Aplica las reglas y muestra los hallazgos ordenados por gravedad.
+
+    `extras` son eventos sintéticos (apagados inesperados, registros borrados)
+    que se evalúan junto con los demás.
+    """
     from awelo.filtros import filtrar
     from awelo.reglas import GRAVEDADES, evaluar
-    from awelo.reglas.salud import REGLAS_SALUD
 
-    periodo = f"últimos {args.dias} días" if desde else "todo el historial disponible"
-    print(f"Salud del sistema — {periodo}")
+    print(titulo)
     eventos = filtrar(eventos, fuentes=args.fuente, texto=args.buscar)
     arranques = {(e.get("campos") or {}).get("arranque") for e in eventos} - {None, ""}
     nota = f" en {len(arranques)} arranque(s)" if arranques else ""
     print(f"Eventos revisados: {len(eventos)}{nota}")
 
-    hallazgos = evaluar(eventos + apagados_inesperados(eventos), REGLAS_SALUD)
+    hallazgos = evaluar(eventos + list(extras(eventos) if callable(extras) else extras), reglas)
     if not hallazgos:
-        print("\nSin problemas conocidos en este periodo. El welo está tranquilo.")
+        print("\nSin hallazgos en este periodo. El welo está tranquilo.")
         return
 
     for h in hallazgos:
@@ -259,6 +280,38 @@ def comando_salud(args, eventos, con_prioridad, desde):
     print("  " + " · ".join(f"{n} de gravedad {g}" for g, n in conteo.items() if n))
 
     exportar_si_se_pidio(args, [e for h in hallazgos for e in h.eventos])
+
+
+def periodo_de(args, desde):
+    return f"últimos {args.dias} días" if desde else "todo el historial disponible"
+
+
+def comando_salud(args, eventos, con_prioridad, desde):
+    from awelo.arranques import apagados_inesperados
+    from awelo.reglas.salud import REGLAS_SALUD
+
+    diagnosticar(args, f"Salud del sistema — {periodo_de(args, desde)}", eventos, REGLAS_SALUD,
+                 extras=apagados_inesperados)
+
+
+# ---------------------------------------------------------------------------
+# Comando: seguridad
+# ---------------------------------------------------------------------------
+
+# Programas que escriben lo que revisan las reglas de seguridad (se le piden a journalctl)
+FUENTES_SEGURIDAD = ("sshd", "sshd-session", "sudo", "su", "login", "useradd", "usermod",
+                     "gpasswd", "crontab", "cron", "systemd-logind")
+
+
+def comando_seguridad(args, eventos, con_prioridad, desde):
+    from awelo.reglas.seguridad import REGLAS_SEGURIDAD
+    from awelo.registros import revisar_registros
+
+    # Los archivos de /var/log solo se comparan al leer este mismo sistema
+    extras = () if args.desde_archivo else revisar_registros
+    diagnosticar(args, f"Seguridad — {periodo_de(args, desde)}", eventos, REGLAS_SEGURIDAD,
+                 extras=extras)
+    print("\nUso responsable: revisa solo equipos propios o que administres con permiso.")
 
 
 # ---------------------------------------------------------------------------
@@ -291,13 +344,15 @@ def main(argv=None):
         desde = fecha_desde_dias(args.dias)
         try:
             nivel = (args.prioridad or "error") if args.comando == "eventos" else None
-            eventos, origen, con_prioridad = leer_sistema(args, desde, nivel)
+            fuentes = FUENTES_SEGURIDAD if args.comando == "seguridad" else None
+            eventos, origen, con_prioridad = leer_sistema(args, desde, nivel, fuentes)
         except Exception as e:  # noqa: BLE001 — journald elegido a mano y no disponible
             print(f"No se pudieron leer los registros: {e}")
             return 1
 
     print(f"AWELO · Origen: {origen}")
-    comandos = {"eventos": comando_eventos, "salud": comando_salud}
+    comandos = {"eventos": comando_eventos, "salud": comando_salud,
+                "seguridad": comando_seguridad}
     comandos[args.comando](args, eventos, con_prioridad, desde)
     return 0
 
