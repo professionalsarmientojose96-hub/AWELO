@@ -6,28 +6,39 @@ EQUIPO_1, la misma IP IP_1, etc. Así el análisis sigue funcionando (se puede
 contar "cuántas veces falló USUARIO_1") sin revelar quién es.
 
 Qué se reemplaza:
-  - El usuario actual y el nombre de este equipo, donde aparezcan.
-  - El nombre de usuario en rutas C:\\Users\\<nombre>\\...
-  - Nombres de cuenta y de estación en mensajes de seguridad
+  - El usuario actual y el nombre de este equipo, donde aparezcan (también en
+    "usuario@equipo"), y el nombre de equipo de cada evento.
+  - El nombre de usuario en rutas C:\\Users\\<nombre>\\... y /home/<nombre>/...
+  - Nombres de cuenta y de estación en mensajes de seguridad de Windows
     ("Account Name:", "Nombre de cuenta:", "Workstation Name:", ...).
-  - Direcciones IPv4 (salvo 127.0.0.1, 0.0.0.0 y similares).
+  - Usuarios en mensajes de Linux: sshd ("Failed password for pepe",
+    "Invalid user pepe"), PAM ("for user pepe", "user=pepe") y sudo
+    ("pepe : TTY=...", "USER=pepe").
+  - Direcciones IPv4 e IPv6 (salvo 127.0.0.1, ::1 y similares) y MAC.
   - Correos electrónicos.
   - SIDs de usuarios (S-1-5-21-...).
+
+Las cuentas del sistema (root, nobody...) se dejan visibles: son iguales en
+todos los equipos y saber que alguien intentó entrar como root importa.
 
 Es una protección razonable, no perfecta: revisa una exportación antes de
 compartirla si contiene datos de un equipo que no es tuyo.
 
-Tomado de AWELA 4.0.0.
+Basado en AWELA 4.0.0, con los formatos de Linux agregados.
 """
 
 import getpass
+import ipaddress
 import re
 import socket
 
 _IPS_GENERICAS = {"127.0.0.1", "0.0.0.0", "255.255.255.255"}
+_IPV6_GENERICAS = {ipaddress.ip_address("::1"), ipaddress.ip_address("::")}
 _CARPETAS_COMUNES = {"public", "default", "all users", "default user", "defaultapppool"}
 _CUENTAS_GENERICAS = {"-", "system", "sistema", "local service", "network service",
-                      "servicio local", "servicio de red", "anonymous logon"}
+                      "servicio local", "servicio de red", "anonymous logon",
+                      # Linux: cuentas del sistema, iguales en todos los equipos
+                      "root", "nobody", "daemon", "unknown", "(unknown)"}
 
 _RE_IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _RE_CORREO = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
@@ -38,7 +49,29 @@ _RE_CAMPO_CUENTA = re.compile(
     r"Nombre de (?:la )?estaci[oó]n de trabajo|Account Domain|Dominio de cuenta)"
     r":[ \t]*)(\S.*?)[ \t]*$"
 )
-_RE_MARCADOR = re.compile(r"^(?:USUARIO|EQUIPO|IP|CORREO|SID)_\d+$")
+_RE_RUTA_HOME = re.compile(r"(/home/)([^/\s\"'<>|:;,]+)")
+# Candidatos a IPv6; se validan con ipaddress, así "23:13:10" o una MAC no cuentan
+_RE_IPV6 = re.compile(r"(?<![\w:.])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%\w+)?(?![\w:])")
+_RE_MAC = re.compile(r"(?i)(?<![\w:])(?:[0-9a-f]{2}:){5}[0-9a-f]{2}(?![\w:])")
+# Usuarios en mensajes de Linux: el grupo 1 se conserva y el grupo 2 es el usuario
+_RES_USUARIO_LINUX = [
+    re.compile(r"(\b(?:[Ii]nvalid|[Ii]llegal) user )(\S+)"),                    # sshd
+    re.compile(r"(\b(?:Accepted|Failed) \S+ for (?:invalid user )?)(\S+)"),     # sshd
+    re.compile(r"(\bfor user )([^\s(]+)"),                                      # PAM, systemd
+    re.compile(r"(\br?user=)([^\s;]+)"),                                        # PAM
+    re.compile(r"(\bnew user: name=)([^\s,]+)"),                                # useradd
+    re.compile(r"(\bUSER=)([^\s;]+)"),                                          # sudo
+    re.compile(r"(^\s*)([^\s:]+)(?= : (?:TTY|PWD)=)"),                          # sudo
+]
+# Palabras que siguen a "for user" sin ser un usuario ("waiting for user session")
+_NO_SON_USUARIOS = {"session", "sessions", "manager", "instance"}
+# Contexto de un número de versión que parece IPv4
+_RE_ANTES_DE_VERSION = re.compile(r"(?i)(?:\bversion|\bver\.?|\bv)\s*$")
+_RE_DESPUES_DE_VERSION = re.compile(r"(?i)(?:-[a-z]|\\x2d)")
+# Unidades de systemd con instancia (getty@tty1.service) parecen correos pero no lo son
+_RE_UNIDAD_SYSTEMD = re.compile(
+    r"\.(?:service|socket|timer|target|mount|automount|slice|scope|path|device|swap)$")
+_RE_MARCADOR = re.compile(r"^(?:USUARIO|EQUIPO|IP|CORREO|SID|MAC)_\d+$")
 
 
 class Anonimizador:
@@ -81,12 +114,41 @@ class Anonimizador:
             valor = m.group(0)
             if valor in _IPS_GENERICAS or any(int(p) > 255 for p in valor.split(".")):
                 return valor  # no es una IP real (p. ej. un número de versión)
+            # Versiones de 4 partes: "version 2.6.1.0", "6.6.87.2-microsoft-standard"
+            if _RE_ANTES_DE_VERSION.search(m.string[:m.start()]) \
+                    or _RE_DESPUES_DE_VERSION.match(m.string[m.end():]):
+                return valor
             return self.marcador("IP", valor)
 
+        def usuario_linux(m):
+            nombre = m.group(2)
+            if nombre.lower() in _CUENTAS_GENERICAS or nombre.lower() in _NO_SON_USUARIOS \
+                    or _RE_MARCADOR.match(nombre):
+                return m.group(0)
+            return m.group(1) + self.marcador("USUARIO", nombre)
+
+        def ipv6(m):
+            valor = m.group(0)
+            try:
+                direccion = ipaddress.ip_address(valor.split("%")[0])
+            except ValueError:
+                return valor  # una hora, una MAC u otro texto con ":"
+            return valor if direccion in _IPV6_GENERICAS else self.marcador("IP", valor)
+
         texto = _RE_RUTA_USUARIO.sub(ruta, texto)
+        texto = _RE_RUTA_HOME.sub(ruta, texto)
         texto = _RE_CAMPO_CUENTA.sub(campo_cuenta, texto)
-        texto = _RE_CORREO.sub(lambda m: self.marcador("CORREO", m.group(0)), texto)
+        for patron in _RES_USUARIO_LINUX:
+            texto = patron.sub(usuario_linux, texto)
+
+        def correo(m):
+            valor = m.group(0)
+            return valor if _RE_UNIDAD_SYSTEMD.search(valor) else self.marcador("CORREO", valor)
+
+        texto = _RE_CORREO.sub(correo, texto)
         texto = _RE_SID.sub(lambda m: self.marcador("SID", m.group(0)), texto)
+        texto = _RE_MAC.sub(lambda m: self.marcador("MAC", m.group(0)), texto)
+        texto = _RE_IPV6.sub(ipv6, texto)
         texto = _RE_IPV4.sub(ip, texto)
 
         # Al final, los nombres conocidos en cualquier parte del texto
@@ -99,8 +161,13 @@ class Anonimizador:
     def evento(self, evento):
         """Copia anonimizada de un evento (no modifica el original)."""
         copia = dict(evento)
-        if copia.get("equipo"):
-            copia["equipo"] = self.marcador("EQUIPO", copia["equipo"])
+        equipo = copia.get("equipo")
+        if equipo and not _RE_MARCADOR.match(equipo):
+            # Si el mensaje menciona el equipo del evento (p. ej. en los logs de
+            # otro servidor), también se oculta ahí
+            self.equipos.add(equipo)
+            copia["equipo"] = self.marcador("EQUIPO", equipo)
+        copia.pop("campos", None)   # UID, PID, arranque: no se comparten
         copia["mensaje"] = self.texto(copia.get("mensaje", ""))
         return copia
 
