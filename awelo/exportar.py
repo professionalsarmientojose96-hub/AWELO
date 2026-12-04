@@ -1,5 +1,10 @@
 """Exportación de eventos a CSV o JSON.
-Tomado de AWELA 4.0.0.
+
+Solo se exportan las columnas públicas: "datos" y "campos" (UID, PID,
+arranque...) se quedan fuera por privacidad.
+
+Tomado de AWELA 4.0.0 (se agregó la columna "plataforma" para unir
+exportaciones de Windows y Linux en PADRINO).
 """
 
 import csv
@@ -7,7 +12,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-COLUMNAS = ["fecha", "log", "nivel", "fuente", "event_id", "equipo", "mensaje"]
+COLUMNAS = ["fecha", "plataforma", "log", "nivel", "fuente", "event_id", "equipo", "mensaje"]
 FORMATOS = ("csv", "json")
 
 

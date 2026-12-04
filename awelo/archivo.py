@@ -27,6 +27,7 @@ def cargar_eventos(ruta):
     for e in datos:
         eventos.append({
             "fecha": datetime.fromisoformat(e["fecha"]),
+            "plataforma": e.get("plataforma", ""),
             "log": e["log"],
             "nivel": e.get("nivel", "info"),
             "fuente": e.get("fuente", ""),
@@ -34,13 +35,14 @@ def cargar_eventos(ruta):
             "equipo": e.get("equipo", ""),
             "mensaje": e.get("mensaje") or "",
             "datos": list(e.get("datos") or []),
+            "campos": dict(e.get("campos") or {}),
         })
     eventos.sort(key=lambda e: e["fecha"], reverse=True)
     return eventos
 
 
 class FuenteArchivo:
-    """Fuente de eventos con la misma interfaz que winlogs.lector."""
+    """Fuente de eventos con la misma interfaz que los lectores de awelo.lectores."""
 
     class LogSinPermiso(Exception):
         pass
