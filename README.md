@@ -8,8 +8,8 @@ un reporte claro. Edición hermana de
 [AWELA](https://github.com/professionalsarmientojose96-hub/Advanced_Windows_Event_Log_Analyzer)
 (Windows).
 
-> 🚧 **En construcción — fase 0.** Por ahora contiene el núcleo compartido con AWELA (motor de reglas,
-> anonimización, exportación y reporte) y sus tests. El plan completo está en
+> 🚧 **En construcción — fase 1 lista.** Ya lee journald y los archivos de `/var/log`, filtra y exporta
+> anonimizado. Las reglas de salud y seguridad llegan en las fases 2 y 3. El plan completo está en
 > [PLAN_DE_MEJORA.md](PLAN_DE_MEJORA.md).
 
 ## La familia
@@ -25,6 +25,35 @@ un reporte claro. Edición hermana de
 - Python 3.10 o superior
 - Sin dependencias adicionales para usarlo
 
+## Uso
+
+```bash
+python3 main.py                                   # errores de los últimos 7 días
+python3 main.py --prioridad advertencia --dias 1  # advertencias o peor, último día
+python3 main.py --fuente sshd sudo --prioridad info
+python3 main.py --unidad ssh --buscar "Failed password" --prioridad info
+python3 main.py --origen archivos --log auth      # leer /var/log/auth.log (y sus rotados .gz)
+python3 main.py --exportar csv                    # guarda en salidas/ (anonimizado)
+python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una exportación
+```
+
+| Opción | Qué hace |
+|---|---|
+| `--prioridad NIVEL` | Ese nivel y los más graves: `critico`, `error` (por defecto), `advertencia`, `info`, `depuracion` |
+| `--fuente`, `--unidad`, `--buscar` | Filtrar por programa, unidad de systemd o texto del mensaje |
+| `--origen` | `journald`, `archivos` o `auto` (journald si existe) |
+| `--dias N` / `--max N` | Periodo (0 = todo) y máximo de eventos a leer |
+| `--exportar csv\|json` | Guarda en `salidas/`, anonimizado salvo con `--sin-anonimizar` |
+
+### Permisos
+
+Para leer **todo** el journal y `/var/log/auth.log` hace falta `sudo` o pertenecer al grupo `adm`
+(o `systemd-journal`). Sin ellos AWELO avisa y muestra solo lo que sí puede leer:
+
+```bash
+sudo usermod -aG adm $USER   # después cierra la sesión y vuelve a entrar
+```
+
 ## Desarrollo
 
 ```bash
@@ -35,7 +64,7 @@ python3 -m pytest
 ## Hoja de ruta
 
 - [x] **Fase 0 — Preparación:** repo, núcleo tomado de AWELA 4.0.0, tests y CI
-- [ ] **Fase 1 — Base sólida:** lectores de journald y archivos, permisos, exportación anonimizada
+- [x] **Fase 1 — Base sólida:** lectores de journald y archivos, permisos, exportación anonimizada
 - [ ] **Fase 2 — Salud del sistema:** kernel, disco, memoria, servicios caídos, apagados inesperados
 - [ ] **Fase 3 — Seguridad:** fuerza bruta por SSH, sudo, usuarios nuevos, cron, firewall, logs borrados
 - [ ] **Fase 4 — Reporte y automatización:** reporte HTML, datos de ejemplo, CI multi-distro, systemd timer
@@ -43,7 +72,10 @@ python3 -m pytest
 ## Privacidad
 
 Los registros reales **nunca se suben**: `salidas/` y los archivos `.json`/`.csv`/`.log` están en
-`.gitignore`. Las exportaciones se anonimizan por defecto.
+`.gitignore`. Las exportaciones se anonimizan por defecto: usuarios (también en mensajes de sshd, PAM y
+sudo, y en rutas `/home/...`), nombre del equipo, IPv4/IPv6, MAC y correos se cambian por marcadores
+como `USUARIO_1` o `IP_2`. Las cuentas del sistema (`root`) se dejan visibles a propósito. Los tests usan
+solo datos sintéticos con IPs de documentación (192.0.2.x, 198.51.100.x, 203.0.113.x).
 
 ## Licencia
 

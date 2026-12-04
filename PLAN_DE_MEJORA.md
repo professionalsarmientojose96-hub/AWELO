@@ -93,7 +93,7 @@ AWELO/
 
 ---
 
-## Fase 1 — Base sólida (AWELO 1.0)
+## Fase 1 — Base sólida (AWELO 1.0) ✅
 
 **Meta:** leer los registros de Linux de forma confiable y exportarlos anonimizados, como la fase 1 de WELA.
 
@@ -108,6 +108,10 @@ AWELO/
 
 **Listo cuando:** `python main.py --dias 7` lista los errores de la semana en WSL, y una exportación no
 contiene tu usuario, el nombre del equipo ni IPs reales.
+
+**Hecho (2026-12-03):** probado contra el journal y los `/var/log` reales de WSL (Debian 11): 95 errores
+en la semana; exportación de 3000 eventos sin usuario, equipo ni IPs. Opciones finales del comando:
+`--prioridad`, `--fuente`, `--unidad`, `--buscar`, `--origen`, `--log`, `--dias`, `--max`, `--exportar`.
 
 ---
 
