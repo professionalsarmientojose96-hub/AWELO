@@ -115,7 +115,7 @@ en la semana; exportación de 3000 eventos sin usuario, equipo ni IPs. Opciones 
 
 ---
 
-## Fase 2 — Salud del sistema (AWELO 2.0)
+## Fase 2 — Salud del sistema (AWELO 2.0) ✅
 
 **Meta:** detectar problemas conocidos del equipo, igual que `salud` en AWELA.
 
@@ -147,6 +147,12 @@ unirlos después.
 
 **Listo cuando:** provocando a propósito un servicio que falla (por ejemplo, una unidad de systemd de
 prueba que termina con error) en WSL, `salud` lo reporta con su explicación y qué hacer.
+
+**Hecho (2026-12-03):** probado en Ubuntu 24.04 (WSL) con
+`systemd-run --unit=awelo-prueba /bin/false`: `salud` reportó `awelo-prueba` como servicio caído.
+También encontró un problema real de WSL (`systemd-binfmt` no inicia). Reglas extra respecto a la
+tabla: sistema de archivos con errores (`fs_danado`). Los apagados inesperados se detectan con el ID de
+arranque de cada mensaje (necesita journal persistente).
 
 ---
 

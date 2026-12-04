@@ -8,8 +8,8 @@ un reporte claro. Edición hermana de
 [AWELA](https://github.com/professionalsarmientojose96-hub/Advanced_Windows_Event_Log_Analyzer)
 (Windows).
 
-> 🚧 **En construcción — fase 1 lista.** Ya lee journald y los archivos de `/var/log`, filtra y exporta
-> anonimizado. Las reglas de salud y seguridad llegan en las fases 2 y 3. El plan completo está en
+> 🚧 **En construcción — fase 2 lista.** Lee journald y los archivos de `/var/log`, filtra, exporta
+> anonimizado y detecta problemas de salud del equipo. Las reglas de seguridad llegan en la fase 3. El plan completo está en
 > [PLAN_DE_MEJORA.md](PLAN_DE_MEJORA.md).
 
 ## La familia
@@ -35,6 +35,7 @@ python3 main.py --unidad ssh --buscar "Failed password" --prioridad info
 python3 main.py --origen archivos --log auth      # leer /var/log/auth.log (y sus rotados .gz)
 python3 main.py --exportar csv                    # guarda en salidas/ (anonimizado)
 python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una exportación
+python3 main.py salud                             # problemas conocidos de los últimos 30 días
 ```
 
 | Opción | Qué hace |
@@ -44,6 +45,17 @@ python3 main.py --desde-archivo salidas/eventos_X.json   # reanalizar una export
 | `--origen` | `journald`, `archivos` o `auto` (journald si existe) |
 | `--dias N` / `--max N` | Periodo (0 = todo) y máximo de eventos a leer |
 | `--exportar csv\|json` | Guarda en `salidas/`, anonimizado salvo con `--sin-anonimizar` |
+
+### Salud del sistema
+
+`python3 main.py salud` agrupa los problemas conocidos, del más grave al menos grave, y explica qué
+significa cada uno y qué hacer:
+
+| Gravedad | Qué detecta |
+|---|---|
+| Alta | Apagados inesperados, kernel panic / oops, errores de lectura en disco, fallas de conexión con el disco, sistema de archivos con errores, alertas SMART |
+| Media | Memoria agotada (OOM killer), disco lleno, sobrecalentamiento, servicios caídos, programas cerrados por error (segfault, core dump) |
+| Baja | Actualizaciones fallidas, servicios que no inician |
 
 ### Permisos
 
@@ -65,7 +77,7 @@ python3 -m pytest
 
 - [x] **Fase 0 — Preparación:** repo, núcleo tomado de AWELA 4.0.0, tests y CI
 - [x] **Fase 1 — Base sólida:** lectores de journald y archivos, permisos, exportación anonimizada
-- [ ] **Fase 2 — Salud del sistema:** kernel, disco, memoria, servicios caídos, apagados inesperados
+- [x] **Fase 2 — Salud del sistema:** kernel, disco, memoria, servicios caídos, apagados inesperados
 - [ ] **Fase 3 — Seguridad:** fuerza bruta por SSH, sudo, usuarios nuevos, cron, firewall, logs borrados
 - [ ] **Fase 4 — Reporte y automatización:** reporte HTML, datos de ejemplo, CI multi-distro, systemd timer
 
