@@ -151,8 +151,10 @@ prueba que termina con error) en WSL, `salud` lo reporta con su explicación y q
 **Hecho (2026-12-03):** probado en Ubuntu 24.04 (WSL) con
 `systemd-run --unit=awelo-prueba /bin/false`: `salud` reportó `awelo-prueba` como servicio caído.
 También encontró un problema real de WSL (`systemd-binfmt` no inicia). Reglas extra respecto a la
-tabla: sistema de archivos con errores (`fs_danado`). Los apagados inesperados se detectan con el ID de
-arranque de cada mensaje (necesita journal persistente).
+tabla: sistema de archivos con errores (`fs_danado`). Los apagados inesperados se detectan por **sesión** (ID de arranque +
+"Journal started"), porque en WSL el ID de arranque es de la máquina virtual y sobrevive a
+`wsl --terminate`. Probado: 9 cierres normales de WSL sin falsos positivos, y un corte simulado
+(`echo b > /proc/sysrq-trigger`) reportado como apagado inesperado.
 
 ---
 

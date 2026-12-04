@@ -83,6 +83,7 @@ def test_regla_por_patron_sin_fuente_ni_ids():
 
 # --- Apagados inesperados ---------------------------------------------------
 
+# Las listas se escriben de la más vieja a la más reciente y se invierten al evaluar
 def de_arranque(arranque, mensaje, minutos, fuente="systemd"):
     e = evento(fuente, mensaje, fecha=T0 + timedelta(minutes=minutos))
     e["campos"] = {"arranque": arranque}
@@ -97,11 +98,24 @@ def test_detecta_arranque_sin_apagado_limpio():
         de_arranque("a2", "algo normal", 30, "kernel"),                 # se cortó aquí
         de_arranque("a3", "Started cron.", 40),                         # arranque actual
     ]
-    [sintetico] = apagados_inesperados(eventos)
+    [sintetico] = apagados_inesperados(eventos[::-1])   # como journalctl --reverse
     assert sintetico["fecha"] == T0 + timedelta(minutes=30)
     assert "sin un apagado limpio" in sintetico["mensaje"] and "algo normal" in sintetico["mensaje"]
     [h] = evaluar([sintetico], REGLAS_SALUD)
     assert h.regla.clave == "apagado_inesperado" and h.gravedad == "alta"
+
+
+def test_varias_sesiones_en_un_mismo_arranque_como_en_wsl():
+    eventos = [
+        de_arranque("vm", "Linux version 6.6", 0, "kernel"),        # preámbulo, no es sesión
+        de_arranque("vm", "Journal started", 0, "systemd-journald"),
+        de_arranque("vm", "Reached target poweroff.target - System Power Off.", 5),  # limpio
+        de_arranque("vm", "Journal started", 10, "systemd-journald"),
+        de_arranque("vm", "Started cron.", 12),                                      # se cortó
+        de_arranque("vm", "Journal started", 20, "systemd-journald"),                # actual
+    ]
+    [sintetico] = apagados_inesperados(eventos[::-1])   # como journalctl --reverse
+    assert sintetico["fecha"] == T0 + timedelta(minutes=12)
 
 
 def test_sin_id_de_arranque_o_un_solo_arranque_no_hay_apagados():
