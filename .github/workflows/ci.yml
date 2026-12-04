@@ -1,5 +1,7 @@
-# CI de AWELO — fase 0: tests del núcleo en Ubuntu.
-# En la fase 4 se agregan contenedores Debian y Fedora y la publicación de la demo.
+# CI de AWELO:
+# - Tests en Ubuntu (Python 3.10 y 3.14) y una prueba real con el journal del servidor de GitHub.
+# - Contenedores Debian y Fedora: leen /var/log/auth.log y /var/log/secure con líneas SINTÉTICAS.
+# - En main: publica en GitHub Pages el reporte de demo, generado SOLO con datos sintéticos.
 name: CI
 
 on:
@@ -15,7 +17,7 @@ jobs:
     name: Tests (Ubuntu, Python ${{ matrix.python }})
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
+      fail-fast: false   # si falla una versión, las demás terminan igual
       matrix:
         python: ["3.10", "3.14"]
     steps:
@@ -25,3 +27,70 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r requirements-dev.txt
       - run: python -m pytest -v
+      - name: Revisar la sintaxis de scripts/programar.sh
+        run: bash -n scripts/programar.sh
+      - name: Leer el journal real del servidor de GitHub
+        # sudo no conserva el PATH de setup-python: se le pasa la ruta completa de python
+        run: |
+          PY="$(command -v python)"
+          sudo "$PY" main.py --dias 1 --mostrar 3
+          sudo "$PY" main.py salud --dias 1
+          sudo "$PY" main.py seguridad --dias 1
+          sudo "$PY" main.py reporte --dias 1 --salida salidas/reporte_ci.html
+
+  distros:
+    name: Archivos de log (${{ matrix.distro }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: debian
+            imagen: debian:stable-slim
+            instalar: apt-get update -qq && apt-get install -y -qq python3 python3-pytest
+            log: /var/log/auth.log
+          - distro: fedora
+            imagen: fedora:latest
+            instalar: dnf install -y -q python3 python3-pytest
+            log: /var/log/secure
+    container: ${{ matrix.imagen }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: ${{ matrix.instalar }}
+      - run: python3 -m pytest -q
+      - name: Fuerza bruta por SSH desde ${{ matrix.log }} (líneas sintéticas)
+        run: |
+          mkdir -p /var/log
+          for i in 1 2 3 4 5 6; do
+            echo "$(date '+%b %e %H:%M:%S') servidor-ci sshd[100$i]: Failed password for invalid user prueba$i from 203.0.113.7 port 4000$i ssh2" >> ${{ matrix.log }}
+          done
+          python3 main.py seguridad --origen archivos --log auth --dias 1 | tee salida.txt
+          grep -q "6 intentos desde 203.0.113.7" salida.txt
+
+  publicar:
+    name: Publicar reporte de demo
+    needs: [tests, distros]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
+    environment:
+      name: github-pages
+      url: ${{ steps.publicacion.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Generar reporte con datos sintéticos
+        # --sin-anonimizar: los datos son inventados; así la demo muestra cuentas e IPs de ejemplo
+        run: python main.py reporte --desde-archivo datos/eventos_ejemplo.json --sin-anonimizar --salida _site/index.html
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: publicacion
+        uses: actions/deploy-pages@v5
