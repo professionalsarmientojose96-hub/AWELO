@@ -61,7 +61,16 @@ _RES_USUARIO_LINUX = [
     re.compile(r"(\br?user=)([^\s;]+)"),                                        # PAM
     re.compile(r"(\bnew user: name=)([^\s,]+)"),                                # useradd
     re.compile(r"(\bUSER=)([^\s;]+)"),                                          # sudo
-    re.compile(r"(^\s*)([^\s:]+)(?= : (?:TTY|PWD)=)"),                          # sudo
+    re.compile(r"(^\s*)([^\s:]+)(?= : (?:TTY|PWD)=|"
+               r" : (?:\d+ incorrect password attempts? ; )?user NOT in sudoers)"),  # sudo
+    re.compile(r"(\blogname=)([^\s;]+)"),                                       # PAM
+    re.compile(r"(\bby )([^\s(]+)(?=\(uid=)"),                                  # PAM (su, login)
+    re.compile(r"(\(to \S+\) )(\S+)(?= on )"),                                  # su
+    re.compile(r"(\badd ')([^']+)"),                                            # usermod
+    re.compile(r"(\buser )(\S+)(?= added by )"),                                # gpasswd
+    re.compile(r"(\badded by )(\S+)"),                                          # gpasswd
+    re.compile(r"(\()([^)\s]+)(?=\) (?:REPLACE|DELETE|BEGIN EDIT|END EDIT|LIST|RELOAD))"),  # cron
+    re.compile(r"(\b(?:REPLACE|DELETE|BEGIN EDIT|END EDIT|LIST|RELOAD) \()([^)\s]+)"),     # cron
 ]
 # Palabras que siguen a "for user" sin ser un usuario ("waiting for user session")
 _NO_SON_USUARIOS = {"session", "sessions", "manager", "instance"}
