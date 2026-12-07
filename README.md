@@ -50,6 +50,9 @@ Las tres comparten el motor de reglas, la anonimización y el formato de los hal
 existe en ambos sistemas (apagado inesperado, servicio caído, fuerza bruta, cuenta nueva…) se llama igual
 en AWELA y en AWELO.
 
+Proyecto relacionado: [vulnerabilidades-sql](https://github.com/professionalsarmientojose96-hub/vulnerabilidades-sql),
+una base local de vulnerabilidades conocidas (NVD, CISA KEV y FIRST EPSS) para analizarlas con SQL.
+
 ## Requisitos
 
 - Linux con systemd (Ubuntu, Debian, Fedora…) o con archivos de log clásicos (`/var/log`)
