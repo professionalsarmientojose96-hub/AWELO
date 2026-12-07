@@ -93,3 +93,41 @@ def test_versiones_y_palabras_que_no_son_usuarios():
                      "Timed out waiting for user session for uid=1000")
     assert "2.6.1.0" in limpio and "6.6.87.2-microsoft" in limpio and "user session" in limpio
     assert "IP_1" in a.texto("desde 203.0.113.50 puerto 22")
+
+
+# --- Objetos de los hallazgos (4.0.1) -----------------------------------------
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("clave, objeto, esperado", [
+    ("inicio_fallido", "ana desde 203.0.113.5", "USUARIO_1 desde IP_1"),
+    ("inicio_remoto", "luis desde 2001:db8::7", "USUARIO_1 desde IP_1"),
+    ("inicio_root_remoto", "root desde 203.0.113.5", "root desde IP_1"),
+    ("usuario_creado", "soporte", "USUARIO_1"),
+    ("admin_agregado", "soporte", "USUARIO_1"),
+    ("sudo_fallido", "invitado", "USUARIO_1"),
+    ("cron_modificado", "ana", "USUARIO_1"),
+    ("su_root", "nobody", "nobody"),                                 # cuenta del sistema: visible
+    # Reglas cuyo objeto no es una cuenta: solo los patrones de siempre
+    ("servicio_caido", "nginx", "nginx"),
+    ("log_borrado", "/home/pepe/.bash_history", "/home/USUARIO_1/.bash_history"),
+    ("firewall_modificado", "ufw disable", "ufw disable"),
+])
+def test_objeto(clave, objeto, esperado):
+    assert anon().objeto(clave, objeto) == esperado
+
+
+def test_objeto_y_mensaje_comparten_marcadores():
+    """La misma cuenta es el mismo USUARIO_n en el objeto y en el mensaje del evento."""
+    a = anon()
+    assert a.objeto("inicio_fallido", "luis desde 203.0.113.5") == "USUARIO_1 desde IP_1"
+    assert a.texto("Failed password for luis from 203.0.113.5 port 22 ssh2") == \
+        "Failed password for USUARIO_1 from IP_1 port 22 ssh2"
+
+
+def test_las_claves_con_cuenta_existen():
+    from awelo.anonimizar import CLAVES_CON_CUENTA
+    from awelo.reglas.salud import REGLAS_SALUD
+    from awelo.reglas.seguridad import REGLAS_SEGURIDAD
+    assert CLAVES_CON_CUENTA <= {r.clave for r in REGLAS_SALUD + REGLAS_SEGURIDAD}

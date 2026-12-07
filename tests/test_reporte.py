@@ -112,3 +112,16 @@ def test_fuerza_bruta_desde_archivo_de_log(tmp_path, nombre):
     [h] = evaluar(eventos, REGLAS_SEGURIDAD)
     assert h.gravedad == "alta" and h.rafagas_por_grupo[0][0] == "203.0.113.7"
     assert h.rafagas_por_grupo[0][3] == 6
+
+
+def test_reporte_anonimizado_oculta_las_cuentas_de_los_hallazgos(ejemplo, monkeypatch):
+    """Hasta 4.0.0 se ocultaba la IP de "luis desde 192.0.2.11" pero no "luis" (4.0.1)."""
+    import re
+    monkeypatch.setattr("getpass.getuser", lambda: "pepe")   # en la CI de contenedores corre como root
+    objetos = re.findall(r"<li>([^<]+)<b>", _reporte(ejemplo))
+    assert any(o.startswith("USUARIO_") and " desde IP_" in o for o in objetos)
+    for cuenta in ("ana", "luis", "soporte", "invitado", "oracle", "admin", "ubuntu", "test", "user"):
+        assert not [o for o in objetos if o == cuenta or o.startswith(cuenta + " ")], cuenta
+    assert any(o.startswith("root desde IP_") for o in objetos)   # las cuentas del sistema se ven
+    sin_anonimizar = re.findall(r"<li>([^<]+)<b>", _reporte(ejemplo, anonimizar=False))
+    assert any(o.startswith("luis desde ") for o in sin_anonimizar)

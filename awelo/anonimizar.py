@@ -82,6 +82,14 @@ _RE_UNIDAD_SYSTEMD = re.compile(
     r"\.(?:service|socket|timer|target|mount|automount|slice|scope|path|device|swap)$")
 _RE_MARCADOR = re.compile(r"^(?:USUARIO|EQUIPO|IP|CORREO|SID|MAC)_\d+$")
 
+# Reglas cuyo objeto es una cuenta: "cuenta desde IP", "cuenta (local)" o solo "cuenta".
+# Sin esto, el reporte anonimizado ocultaba la IP pero no la cuenta ("ana desde IP_1").
+CLAVES_CON_CUENTA = frozenset({
+    "inicio_fallido", "inicio_remoto", "inicio_root_remoto", "usuario_creado", "admin_agregado",
+    "sudo_fallido", "cron_modificado", "su_root",
+})
+_RE_OBJETO_CUENTA = re.compile(r"^(?P<cuenta>.+?)(?P<resto> desde (?P<origen>\S+)| \(local\))?$")
+
 
 class Anonimizador:
     """Reemplaza datos sensibles con marcadores consistentes."""
@@ -166,6 +174,28 @@ class Anonimizador:
                 patron = re.compile(rf"(?i)(?<![\w-]){re.escape(nombre)}(?![\w-])")
                 texto = patron.sub(lambda _m, t=tipo, n=nombre: self.marcador(t, n), texto)
         return texto
+
+    def cuenta(self, nombre):
+        """Un nombre de cuenta suelto: las del sistema quedan visibles, las demás → USUARIO_n."""
+        if nombre.lower() in _CUENTAS_GENERICAS or _RE_MARCADOR.match(nombre) \
+                or _RE_SID.fullmatch(nombre):
+            return self.texto(nombre)   # un SID se oculta como SID_n
+        return self.marcador("USUARIO", nombre)
+
+    def objeto(self, clave, objeto):
+        """El objeto de un hallazgo de la regla `clave` (lo que el reporte lista con su conteo).
+
+        En las reglas de CLAVES_CON_CUENTA el objeto es "cuenta desde IP", "cuenta (local)"
+        o la cuenta sola: la cuenta casi nunca aparece en el mensaje con un formato que los
+        patrones reconozcan, así que se oculta aquí. Las demás pasan por texto().
+        """
+        if not objeto or clave not in CLAVES_CON_CUENTA:
+            return self.texto(objeto)
+        m = _RE_OBJETO_CUENTA.match(objeto)
+        cuenta = self.cuenta(m["cuenta"])
+        if m["origen"]:
+            return f"{cuenta} desde {self.texto(m['origen'])}"
+        return cuenta + (m["resto"] or "")
 
     def evento(self, evento):
         """Copia anonimizada de un evento (no modifica el original)."""

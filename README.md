@@ -230,6 +230,9 @@ sudo usermod -aG adm $USER   # después cierra la sesión y vuelve a entrar
 - [x] **Fase 4 — Reporte y automatización:** reporte HTML con PDF, datos de ejemplo, CI multi-distro, systemd timer
 - [x] **4.0 LTS:** versión de soporte a largo plazo. Solo recibe correcciones de errores y de
   seguridad (`4.0.x`); las funciones nuevas van en [PADRINO](#versión-pro-padrino).
+  - **4.0.1:** el reporte anonimizado ocultaba la IP de los hallazgos pero no la cuenta ("luis desde
+    IP_4", "invitado"). Ahora la cuenta también sale como `USUARIO_n`, con el mismo marcador que en los
+    mensajes; las cuentas del sistema (`root`, `nobody`) se siguen viendo.
 
 ## Desarrollo
 
